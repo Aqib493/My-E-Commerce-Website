@@ -632,7 +632,8 @@ function renderOrders() {
 
     sortOrders.forEach(order => {
         const currentDate = new Date();
-        const isDeliverd = currentDate > order.deliveryDate;
+        const isDelivered = currentDate > order.deliveryDate;
+        const orderStatus = getOrderStatus(order);
 
         const orderDiv = document.createElement("div")
         orderDiv.className = "order-card";
@@ -654,18 +655,21 @@ function renderOrders() {
                 `;
         })
 
+        // Generate tracking timeline HTML
+        const trackingTimelineHtml = generateTrackingTimeline(order);
+
         orderDiv.innerHTML = `
 <div class="order-header" onclick="toggleOrderDetails('${order.id}')">
 <div class="order-summary">
-<h3>Order ID:${order.id}</h3>
-<span class="status-badge ${isDeliverd ? "delivered" : "on-way"}">
-${isDeliverd ? "Delivered" : "On the way"}
+<h3>Order ID: ${order.id}</h3>
+<span class="status-badge ${orderStatus.class}">
+${orderStatus.text}
 </span>
 </div>
 <div class="order-meta">
-<p><strong>Order Date:</strong>${order.orderDate.toLocaleDateString()}</p>
-<p><strong>Total:</strong>${order.total + order.deliveryCharges}</p>
-<p><strong>items:</strong>${order.items.length} item${order.items.length > 1 ? "s" : ""}</p>
+<p><strong>Order Date:</strong> ${order.orderDate.toLocaleDateString()}</p>
+<p><strong>Total:</strong> PKR ${order.total + order.deliveryCharges}</p>
+<p><strong>Items:</strong> ${order.items.length} item${order.items.length > 1 ? "s" : ""}</p>
 </div>
 <div class="dropdown-arrow">
 <span class="arrow-icon">🔻</span>
@@ -684,22 +688,72 @@ ${isDeliverd ? "Delivered" : "On the way"}
 <p>${order.address}</p>
 </div>
 
+<!-- Track My Order Button -->
+<div class="track-order-section">
+<button class="track-order-btn" onclick="showTrackingDetails('${order.id}', event)">
+    📦 Track My Order
+</button>
+
+<!-- Tracking Details (Initially Hidden) -->
+<div class="tracking-details" id="tracking-${order.id}" style="display: none;">
+    <div class="tracking-header">
+        <h4>Order Tracking</h4>
+        <span class="tracking-status ${orderStatus.class}">${orderStatus.text}</span>
+    </div>
+    
+    <!-- Progress Bar -->
+    <div class="tracking-progress">
+        <div class="progress-bar">
+            <div class="progress-fill" style="width: ${orderStatus.progress}%"></div>
+        </div>
+        <div class="progress-labels">
+            <span>Ordered</span>
+            <span>Confirmed</span>
+            <span>Shipped</span>
+            <span>Delivered</span>
+        </div>
+    </div>
+    
+    <!-- Tracking Timeline -->
+    <div class="tracking-timeline">
+        <h5>Tracking History</h5>
+        ${trackingTimelineHtml}
+    </div>
+    
+    <!-- Shipping Information -->
+    <div class="shipping-info">
+        <div class="shipping-detail">
+            <strong>Tracking Number:</strong>
+            <span>${order.trackingNumber || 'TRK' + order.id.slice(-8)}</span>
+        </div>
+        <div class="shipping-detail">
+            <strong>Carrier:</strong>
+            <span>${order.carrier || 'Standard Delivery'}</span>
+        </div>
+        <div class="shipping-detail">
+            <strong>Estimated Delivery:</strong>
+            <span>${order.deliveryDate.toLocaleDateString()}</span>
+        </div>
+    </div>
+</div>
+</div>
+
 <h4>Order Items:</h4>
 ${orderItemsHtml}
 
 <div class="cart-summary">
 <div class="summary-row">
 <span>Items Total:</span>
-<span>${order.total}</span>
+<span>PKR ${order.total}</span>
 </div>
 <div class="summary-row">
 <span>Delivery Charges:</span>
-<span>${order.deliveryCharges === 0 ? "FREE" :  + order.deliveryCharges}</span>
+<span>${order.deliveryCharges === 0 ? "FREE" : 'PKR ' + order.deliveryCharges}</span>
 </div>
 <div class="summary-divider"></div>
 <div class="summary-row  summary-total">
 <span>Total Paid:</span>
-<span>${order.total + order.deliveryCharges}</span>
+<span>PKR ${order.total + order.deliveryCharges}</span>
 </div>
 </div>
 </div>
@@ -707,9 +761,92 @@ ${orderItemsHtml}
 `;
         ordersList.appendChild(orderDiv)
     });
-
 }
 
+// Helper function to determine order status
+function getOrderStatus(order) {
+    const currentDate = new Date();
+    const orderDate = new Date(order.orderDate);
+    const deliveryDate = new Date(order.deliveryDate);
+    const timeDiff = currentDate - orderDate;
+    const daysDiff = timeDiff / (1000 * 3600 * 24);
+    
+    if (currentDate > deliveryDate) {
+        return { class: "delivered", text: "Delivered", progress: 100 };
+    } else if (daysDiff > 2) {
+        return { class: "shipped", text: "Shipped", progress: 75 };
+    } else if (daysDiff > 1) {
+        return { class: "confirmed", text: "Confirmed", progress: 50 };
+    } else {
+        return { class: "pending", text: "Processing", progress: 25 };
+    }
+}
+
+// Generate tracking timeline HTML
+function generateTrackingTimeline(order) {
+    const statusConfig = {
+        'pending': { date: order.orderDate, text: 'Order Placed', description: 'Your order has been received' },
+        'confirmed': { date: new Date(order.orderDate.getTime() + 24 * 60 * 60 * 1000), text: 'Order Confirmed', description: 'Payment verified and order confirmed' },
+        'shipped': { date: new Date(order.orderDate.getTime() + 2 * 24 * 60 * 60 * 1000), text: 'Shipped', description: 'Package has been handed over to carrier' },
+        'delivered': { date: order.deliveryDate, text: 'Delivered', description: 'Package has been delivered' }
+    };
+    
+    const currentStatus = getOrderStatus(order);
+    const timeline = [];
+    
+    // Add timeline items based on current status
+    if (currentStatus.progress >= 25) timeline.push(statusConfig.pending);
+    if (currentStatus.progress >= 50) timeline.push(statusConfig.confirmed);
+    if (currentStatus.progress >= 75) timeline.push(statusConfig.shipped);
+    if (currentStatus.progress >= 100) timeline.push(statusConfig.delivered);
+    
+    return timeline.map(item => `
+        <div class="timeline-item">
+            <div class="timeline-dot"></div>
+            <div class="timeline-content">
+                <div class="timeline-date">${item.date.toLocaleDateString()}</div>
+                <div class="timeline-title">${item.text}</div>
+                <div class="timeline-desc">${item.description}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// Function to show tracking details
+function showTrackingDetails(orderId, event) {
+    event.stopPropagation(); // Prevent triggering order details toggle
+    
+    const trackingElement = document.getElementById(`tracking-${orderId}`);
+    const isVisible = trackingElement.style.display === 'block';
+    
+    // Toggle visibility
+    trackingElement.style.display = isVisible ? 'none' : 'block';
+    
+    // Update button text
+    const button = event.target;
+    button.textContent = isVisible ? '📦 Track My Order' : '📦 Hide Tracking';
+}
+
+// Function to toggle order details (your existing function)
+function toggleOrderDetails(orderId) {
+    const detailsElement = document.getElementById(`details-${orderId}`);
+    const isVisible = detailsElement.style.display === 'block';
+    
+    detailsElement.style.display = isVisible ? 'none' : 'block';
+    
+    // Hide tracking details when collapsing order details
+    if (isVisible) {
+        const trackingElement = document.getElementById(`tracking-${orderId}`);
+        if (trackingElement) {
+            trackingElement.style.display = 'none';
+            // Reset button text
+            const button = trackingElement.previousElementSibling;
+            if (button && button.classList.contains('track-order-btn')) {
+                button.textContent = '📦 Track My Order';
+            }
+        }
+    }
+}
 
 function toggleOrderDetails(orderId) {
     const detailsDiv = document.getElementById(`details-${orderId}`)
